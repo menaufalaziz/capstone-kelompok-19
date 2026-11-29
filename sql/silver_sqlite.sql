@@ -51,9 +51,11 @@ CREATE TABLE silver (
   _berkas_raw TEXT NOT NULL,
   _sha256_raw TEXT NOT NULL,
   -- Kolom ke-12 sillver: '' bila tidak ada patahan, 'patahan_netodologi' bila peridoenya terkana patahan (K-10)
-  -- penanda_patahan TEXT NOT NULLL DEFAULT '' CHECK (penanda_patahan IN ('', 'patahan_metodologi')),
+   penanda_patahan TEXT NOT NULL DEFAULT '' CHECK (penanda_patahan IN ('', 'patahan_metodologi')),
+
   -- Sama dengan KUNCI di skema.py; `sumber` di akhir karena seri_kode sudah menentukannya (FK ke seri),
   -- sehingga pencarian per seri_kode/wilayah/periode memakai indeks kunci primer.
+
   PRIMARY KEY (
     seri_kode,
     wilayah_kode,
