@@ -138,27 +138,41 @@ class TestGoldPanel(unittest.TestCase):
                         "Pencatatan 37 baris Silver tidak terpilih harus ada di log")
 
     def test_tabel_rekonsiliasi(self):
-        """Tabel rekonsiliasi memuat 28 baris dengan kolom baku dan kategori penjelasan sah."""
+            def test_tabel_rekonsiliasi(self):
+        """Tabel rekonsiliasi: 28 baris berpasangan dengan kategori sah, periode tanpa pasangan tetap tampil."""
         rekon_file = GOLD_DIR / "rekonsiliasi.parquet"
         csv_file = ROOT / "reports" / "tabel_rekonsiliasi.csv"
         self.assertTrue(rekon_file.exists(), "Berkas data/gold/rekonsiliasi.parquet harus ada")
         self.assertTrue(csv_file.exists(), "Berkas reports/tabel_rekonsiliasi.csv harus ada")
 
         df = pd.read_parquet(rekon_file)
-        self.assertEqual(len(df), 28, "Tabel rekonsiliasi harus memuat tepat 28 baris")
-
         kolom_wajib = {"pasangan", "periode", "nilai_utama", "satuan_utama",
                        "nilai_pembanding", "satuan_pembanding", "selisih",
-                       "persen_selisih", "kategori", "penjelasan"}
+                       "persen_selisih", "kategori", "penjelasan",
+                       "status_pasangan", "arah_perubahan", "dugaan", "bukti"}
         self.assertEqual(set(df.columns), kolom_wajib)
+        self.assertFalse(df.duplicated(["pasangan", "periode"]).any(), "Kunci (pasangan, periode) tidak boleh kembar")
+
+        pas = df[df["status_pasangan"] == "berpasangan"]
+        self.assertEqual(len(pas), 28, "Tabel rekonsiliasi harus memuat 28 baris berpasangan")
+        self.assertGreater(len(df), len(pas), "Periode tanpa pasangan harus tetap tampil")
+        self.assertTrue(df.loc[df["status_pasangan"] != "berpasangan", "kategori"].isna().all())
 
         kategori_sah = {"Definisi berbeda", "Metode berbeda", "Cakupan berbeda", "Vintage berbeda", "Belum terjelaskan"}
-        self.assertTrue(set(df["kategori"].unique()).issubset(kategori_sah))
+        self.assertTrue(pas["kategori"].notna().all(), "Setiap baris berpasangan harus punya kategori")
+        self.assertTrue(set(pas["kategori"].unique()).issubset(kategori_sah))
 
-        # Pasangan var1241 vs WDI memuat 4 baris irisan
-        wdi_pair = df[df["pasangan"].str.contains("WDI")]
-        self.assertEqual(len(wdi_pair), 4)
-        self.assertEqual(set(wdi_pair["periode"].tolist()), {"2016", "2018", "2020", "2022"})
+        # 'Belum terjelaskan' wajib disertai dugaan dan bukti
+        belum = pas[pas["kategori"] == "Belum terjelaskan"]
+        self.assertTrue(belum["dugaan"].notna().all() and belum["bukti"].notna().all())
+
+        # Pasangan var1241 vs WDI memuat 4 baris irisan, dan baris berpasangan memuat arah perubahan
+        wdi = df[df["pasangan"].str.contains("WDI")]
+        wdi_pas = wdi[wdi["status_pasangan"] == "berpasangan"]
+        self.assertEqual(set(wdi_pas["periode"].tolist()), {"2016", "2018", "2020", "2022"})
+        self.assertTrue((wdi_pas["kategori"] == "Definisi berbeda").all())
+        self.assertEqual(int(wdi_pas["arah_perubahan"].notna().sum()), 3)
+        self.assertGreater(len(wdi), len(wdi_pas))
 
         # Log K-024 tercatat
         log_df = pd.read_csv(ROOT / "log-keputusan.csv")
