@@ -536,8 +536,14 @@ def _periksa_rekonsiliasi(gold):
         rekon["pasangan"].notna()
         & rekon["pasangan"].astype(str).str.strip().ne("")
     )
+# Periode tanpa pasangan tetap tampil dan tidak punya kategori; hanya baris berpasangan yang wajib.
+
+    if "status_pasangan" in rekon.columns:
+        berpasangan = berpasangan & rekon["status_pasangan"].eq("berpasangan")
+
     kategori = rekon["kategori"].astype("string").str.strip()
     kosong = berpasangan & (kategori.isna() | kategori.eq(""))
+
     if kosong.any():
         salah.append(f"{int(kosong.sum())} pasangan tanpa kategori")
 
@@ -552,6 +558,12 @@ def _periksa_rekonsiliasi(gold):
     if asing.any():
         nilai = sorted(set(kategori[asing].dropna()))
         salah.append(f"{int(asing.sum())} kategori di luar daftar baku: {nilai}")
+         # 'Belum terjelaskan' wajib disertai dugaan dan bukti yang sudah dicari.
+    if {"dugaan", "bukti"}.issubset(rekon.columns):
+        belum = kategori.eq("Belum terjelaskan")
+        tanpa = belum & (rekon["dugaan"].isna() | rekon["bukti"].isna())
+        if tanpa.any():
+            salah.append(f"{int(tanpa.sum())} baris 'Belum terjelaskan' tanpa dugaan atau bukti")   
 
     return salah
 

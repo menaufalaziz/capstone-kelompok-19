@@ -83,7 +83,9 @@ class TestSimpanSqlGold(unittest.TestCase):
 
             nas = salin("nasional")
             pan = salin("panel_provinsi")
-            rek = salin("rekonsiliasi")
+            rek = pd.read_sql_query(
+                "SELECT * FROM rekonsiliasi WHERE status_pasangan = 'berpasangan' LIMIT 1", con
+            ).iloc[0].astype(object)
             kasus = [
                 ("nasional: kunci ganda", "nasional", nas),
                 ("nasional: asal tidak sah", "nasional", ganti(nas, indikator="baru", asal="tebakan")),
@@ -92,6 +94,11 @@ class TestSimpanSqlGold(unittest.TestCase):
                 ("panel: persen di luar 0-100", "panel_provinsi", ganti(pan, periode="1999", nilai_persen=120.0, nilai_ton=None)),
                 ("rekonsiliasi: kunci ganda", "rekonsiliasi", rek),
                 ("rekonsiliasi: kategori liar", "rekonsiliasi", ganti(rek, periode="1999", kategori="tebakan")),
+                                ("rekonsiliasi: berpasangan tanpa kategori", "rekonsiliasi", ganti(rek, periode="1999", kategori=None)),
+                ("rekonsiliasi: belum terjelaskan tanpa dugaan", "rekonsiliasi",
+                 ganti(rek, periode="1999", kategori="Belum terjelaskan", dugaan=None, bukti=None)),
+                ("rekonsiliasi: berpasangan tanpa nilai pembanding", "rekonsiliasi",
+                 ganti(rek, periode="1999", nilai_pembanding=None, selisih=None, persen_selisih=None)),
             ]
 
             for nama, tabel, baris in kasus:
