@@ -1,7 +1,7 @@
 -- Tahap 5: skema Silver Kasus 19 untuk SQLite (>= 3.37, tabel STRICT).
 --
 -- Satu baris `silver` = satu seri x wilayah x periode x rincian x berkas sumber,
--- sama dengan KUNCI di src/common/skema.py. Kolom `silver` mengikuti skema minimal tim (11 kolom).
+-- sama dengan KUNCI di src/common/skema.py. Kolom `silver` mengikuti skema minimal tim (11 kolom) ditambah `penanda_patahan` (12 kolom).
 -- Tabel dimensi (seri, wilayah, berkas_raw) menjaga konsistensi lewat kunci asing gabungan:
 -- satuan harus sesuai seri, nama harus sesuai kode wilayah, dan sha256 harus sesuai berkasnya.
 --
@@ -24,7 +24,8 @@ CREATE TABLE seri (
   nama TEXT NOT NULL,
   kode_sdg TEXT,
   satuan TEXT NOT NULL CHECK (satuan IN ('persen', 'ton', 'kilogram')),
-  UNIQUE (seri_kode, sumber, satuan)
+  UNIQUE (seri_kode, sumber, satuan),
+  UNIQUE (seri_kode, satuan)
 ) STRICT;
 
 CREATE TABLE wilayah (
@@ -49,8 +50,12 @@ CREATE TABLE silver (
   satuan TEXT NOT NULL,
   _berkas_raw TEXT NOT NULL,
   _sha256_raw TEXT NOT NULL,
+  -- Kolom ke-12 sillver: '' bila tidak ada patahan, 'patahan_netodologi' bila peridoenya terkana patahan (K-10)
+   penanda_patahan TEXT NOT NULL DEFAULT '' CHECK (penanda_patahan IN ('', 'patahan_metodologi')),
+
   -- Sama dengan KUNCI di skema.py; `sumber` di akhir karena seri_kode sudah menentukannya (FK ke seri),
   -- sehingga pencarian per seri_kode/wilayah/periode memakai indeks kunci primer.
+
   PRIMARY KEY (
     seri_kode,
     wilayah_kode,

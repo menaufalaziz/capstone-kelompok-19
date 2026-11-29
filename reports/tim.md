@@ -10,6 +10,38 @@ Kasus, seri yang ditangani, dan satu kalimat temuan utama tentang kualitas datan
 Sumber dan format mentah, jumlah berkas, cara `_berkas_raw`/`_sha256_raw` dibentuk, dan hasil tarik
 ulang API (bila dilakukan): apa yang berubah sejak snapshot 17–20 Oktober 2026.
 
+## Data dan lineage
+Data mentah berjumlah 22 berkas di `data/raw/MANIFEST.csv`: 18 berkas BPS (8 CSV dan 8 JSON seri, ditambah dua
+`manifest_asal.json`) dan 4 berkas WDI (JSON). Ada dua snapshot BPS, 17 dan 20 Oktober 2026. Seri yang ada di
+keduanya (`var1241`, `var2753`, `var2754`) memiliki sha256 yang sama di `MANIFEST.csv`, jadi isinya tidak berubah
+antar snapshot; `var2012` dan `var2013` hanya ada di snapshot 20 Oktober. Silver dibentuk dari snapshot 20 Oktober.
+[Konfirmasi tim: apakah ada tarik ulang API di luar dua snapshot ini; bila tidak, tulis "tidak dilakukan".]
+
+Setiap baris Silver membawa `_berkas_raw` (jalur relatif `data/raw/`) dan `_sha256_raw` (dari `MANIFEST.csv` lewat
+`src.common.manifest`). Pembaca di `src/ekstraksi/` mengubah 22 berkas menjadi 5.109 baris mentah tanpa membersihkan;
+`pipeline.py` memeriksa sha256 sebelum membaca dan berhenti bila ada berkas yang tidak cocok. Lineage diteruskan ke
+Silver (1.295 baris dari 6 berkas), ke panel Gold, dan ke tabel nasional (`_berkas_raw`, `_sha256_raw`).
+
+### Penyimpanan: dokumen untuk data mentah, SQLite untuk Silver dan Gold
+Basis data yang dipilih adalah SQLite (`data/silver/silver.sqlite`, dibangkitkan oleh `python pipeline.py`, tidak
+di-commit). Pilihannya berbeda menurut lapis:
+
+| Lapis | Bentuk | Alasan |
+|---|---|---|
+| Mentah | Berkas CSV dan JSON apa adanya, diverifikasi sha256 | Respons API bersarang (BPS: `vervar`, `turvar`, `tahun`, `datacontent`; WDI: daftar dua elemen) dan bentuknya milik sumber. Ia berfungsi sebagai bukti asal, bukan untuk dikueri, jadi cocok disimpan sebagai dokumen tanpa skema. |
+| Silver | Tabel relasional (6 seri, 39 wilayah, 22 berkas, 1.295 baris) | Bentuk panjang seragam dengan kunci `(seri, wilayah, periode, rincian, berkas, sumber)`. Basis data sendiri menegakkan kunci unik, tipe (`STRICT`), rentang (persen 0–100) dan kunci asing gabungan: satuan harus sesuai seri, nama sesuai kode wilayah, sha256 sesuai berkas. Penyimpanan dokumen tidak menegakkan satu pun dari itu. |
+| Gold | Tabel relasional: `panel_provinsi` (1.330), `nasional` (47), `rekonsiliasi` (28), view `v_panel_dasar` | Tabel analitik kecil yang digabung lewat kunci. Sel grid tanpa observasi disimpan sebagai NULL dan `CHECK` mengikatnya ke lineage yang kosong; nilai persen dan ton dipisah kolom; kategori dan asal dibatasi daftar nilai. |
+
+Perbandingan singkat dengan menyimpan respons JSON mentah sebagai dokumen untuk semua lapis: dokumen mudah menerima
+bentuk apa pun, tetapi menggabungkan seri, membandingkan satuan, atau memastikan satu kunci tidak kembar harus
+dikerjakan di kode aplikasi, sehingga kesalahannya baru terlihat saat dibaca. Pada lapis mentah kelenturan itu
+justru berguna; pada Silver dan Gold ia menghilangkan jaminan yang dibutuhkan pembersihan dan rekonsiliasi.
+
+SQLite dipilih dibanding PostgreSQL dan DuckDB karena tidak perlu server, ikut pustaka standar Python, dan cukup untuk
+data di bawah dua ribu baris per tabel; hasilnya bisa dibangkitkan ulang dari pipeline (K-028, K-030). Batasnya:
+satu penulis pada satu waktu, dan versi SQLite minimal 3.37 untuk tabel `STRICT` (diperiksa saat memuat). Setelah memuat,
+jumlah baris tiap tabel dibandingkan dengan jumlah baris Parquet-nya, dan pipeline berhenti bila tidak sama.
+
 ## Masalah data dan penanganannya
 
 Berbagai masalah kualitas data ditemukan selama proses profiling, pemeriksaan cakupan, dan pembersihan. Setiap masalah ditangani berdasarkan hasil pemeriksaan terhadap data sumber, metadata, serta perbandingan antarwilayah dan antarperiode. Keputusan penanganan beserta alternatif yang ditolak dicatat dalam `log-keputusan.csv`.

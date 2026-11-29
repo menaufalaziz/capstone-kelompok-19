@@ -1,5 +1,5 @@
-"""Tahap 5 — muat tabel Silver ke SQLite sesuai `sql/silver_sqlite.sql`.
-
+"""Tahap 5 — muat Silver dan Gold ke SQLite sesuai `sql/silver_sqlite.sql` dan `sql/gold_sqlite.sql`.
+...
 Skema memakai tabel STRICT dan kunci asing gabungan, sehingga basis data sendiri
 menolak baris yang satuannya tidak cocok dengan seri, nama wilayah yang tidak
 cocok dengan kodenya, atau sha256 yang tidak cocok dengan `MANIFEST.csv`.
@@ -17,6 +17,8 @@ import sqlite3
 from pathlib import Path
 
 import pandas as pd
+from pandas.io import parquet
+import pyarrow.parquet as pq
 
 from src.common.manifest import baca
 from src.common.skema import KOLOM
@@ -27,6 +29,56 @@ SILVER = ROOT / "data" / "silver" / "silver.parquet"
 DDL = ROOT / "sql" / "silver_sqlite.sql"
 KELUARAN = ROOT / "data" / "silver" / "silver.sqlite"
 RAW = ROOT / "data" / "raw"
+GOLD = ROOT / "data" / "gold"
+DDL_GOLD = ROOT / "sql" / "gold_sqlite.sql"
+
+# Silver: 11 kolom skema minimal + penanda patahan (K-010).
+KOLOM_SQL = [*KOLOM, "penanda_patahan"]
+
+
+# Tabel Gold dan berkas Parquet asalnya; v_panel_dasar adalah view (tanpa pemuatan sendiri).
+TABEL_GOLD = {
+    "panel_provinsi": "panel_provinsi.parquet",
+    "nasional": "nasional.parquet",
+    "rekonsiliasi": "rekonsiliasi.parquet",
+}
+PANDANGAN_GOLD = {"v_panel_dasar": "panel_dasar.parquet"}
+
+
+def _baris(df):
+    """DataFrame -> daftar tuple Python; NA/NaN menjadi None supaya masuk sebagai NULL."""
+    return list(df.astype(object).where(df.notna(), None).itertuples(index=False, name=None))
+
+
+def _muat_gold(con, gold):
+    """Muat tabel Gold dari Parquet; kembalikan {tabel: (baris SQL, baris Parquet)} dan hentikan bila beda."""
+    gold = Path(gold)
+    perlu = [*TABEL_GOLD.values(), *PANDANGAN_GOLD.values()]
+    hilang = [b for b in perlu if not (gold / b).exists()]
+    if hilang:
+        raise FileNotFoundError(f"Parquet Gold belum ada di {gold}: {hilang}; jalankan python pipeline.py")
+
+    for tabel, berkas in TABEL_GOLD.items():
+        df = pd.read_parquet(gold / berkas)
+        kolom = list(df.columns)
+        con.executemany(
+            f"INSERT INTO {tabel} ({', '.join(kolom)}) VALUES ({', '.join('?' for _ in kolom)})",
+            _baris(df),
+        )
+    con.commit()
+
+    jumlah = {}
+    for tabel, berkas in {**TABEL_GOLD, **PANDANGAN_GOLD}.items():
+        sql = con.execute(f"SELECT COUNT(*) FROM {tabel}").fetchone()[0]
+        jumlah[tabel] = (sql, pq.ParquetFile(gold / berkas).metadata.num_rows)
+    beda = {t: v for t, v in jumlah.items() if v[0] != v[1]}
+    if beda:
+        raise ValueError(f"jumlah baris SQL tidak sama dengan Parquet: {beda}")
+    return jumlah
+
+
+
+
 
 
 def sambung(path=KELUARAN):
@@ -80,12 +132,11 @@ def _baris_berkas():
         berkas.append((nama, jalur.stat().st_size, sha256))
     return berkas
 
-
-def muat(silver, path=KELUARAN, ddl=DDL):
-    """Bangun ulang basis data SQLite dari DataFrame Silver."""
+def muat(silver, path=KELUARAN, ddl=DDL, gold=GOLD, ddl_gold=DDL_GOLD):
+    """Bangun ulang basis data SQLite dari DataFrame Silver dan (bila `gold` diberikan) Parquet Gold."""
     _periksa_versi()
 
-    kurang = [kolom for kolom in KOLOM if kolom not in silver.columns]
+    kurang = [kolom for kolom in KOLOM_SQL if kolom not in silver.columns]
     if kurang:
         raise ValueError(f"kolom Silver tidak lengkap: {kurang}")
 
@@ -97,6 +148,8 @@ def muat(silver, path=KELUARAN, ddl=DDL):
     con = sambung(path)
     try:
         con.executescript(Path(ddl).read_text(encoding="utf-8"))
+        if gold is not None:
+            con.executescript(Path(ddl_gold).read_text(encoding="utf-8"))
         con.executemany(
             "INSERT INTO seri (seri_kode, sumber, nama, kode_sdg, satuan) "
             "VALUES (?, ?, ?, ?, ?)",
@@ -112,18 +165,20 @@ def muat(silver, path=KELUARAN, ddl=DDL):
             _baris_berkas(),
         )
 
-        data = silver[KOLOM].copy()
+        data = silver[KOLOM_SQL].copy()
         data["wilayah_kode"] = data["wilayah_kode"].astype(int)
         data["nilai"] = data["nilai"].astype(float)
         con.executemany(
             "INSERT INTO silver ("
-            + ", ".join(KOLOM)
+            + ", ".join(KOLOM_SQL)
             + ") VALUES ("
-            + ", ".join("?" for _ in KOLOM)
+            + ", ".join("?" for _ in KOLOM_SQL)
             + ")",
             list(data.itertuples(index=False, name=None)),
         )
         con.commit()
+
+        jumlah_gold = _muat_gold(con, gold) if gold is not None else {}
 
         integrity = con.execute("PRAGMA integrity_check").fetchone()[0]
         if integrity != "ok":
@@ -139,7 +194,7 @@ def muat(silver, path=KELUARAN, ddl=DDL):
     finally:
         con.close()
 
-    return {"path": path, **jumlah}
+    return {"path": path, **jumlah, "gold": jumlah_gold}
 
 
 def jalankan(silver=None, path=KELUARAN):
@@ -152,6 +207,8 @@ def jalankan(silver=None, path=KELUARAN):
         "SQLite Silver: {silver:,} baris, {seri} seri, {wilayah} wilayah, "
         "{berkas_raw} berkas mentah".format(**hasil)
     )
+    for tabel, (sql, parquet) in hasil["gold"].items():
+        print(f"SQLite Gold: {tabel:<14} SQL {sql:>5} Parquet {parquet:>5} {'sama' if sql == parquet else 'BERBEDA'}")
     print(f"Lokasi: {hasil['path']}")
     return hasil
 
