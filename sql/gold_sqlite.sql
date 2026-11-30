@@ -80,21 +80,38 @@ WITHOUT ROWID;
 CREATE TABLE rekonsiliasi (
   pasangan TEXT NOT NULL,
   periode TEXT NOT NULL CHECK (periode GLOB '[0-9][0-9][0-9][0-9]'),
-  nilai_utama REAL NOT NULL,
+  nilai_utama REAL, -- NULL bila periode hanya ada di pembanding
   satuan_utama TEXT NOT NULL CHECK (satuan_utama IN ('persen', 'ton', 'kilogram')),
-  nilai_pembanding REAL, -- NULL bila pembanding tidak tersedia (mis. cakupan berbeda)
+  nilai_pembanding REAL, -- NULL bila periode hanya ada di seri utama
   satuan_pembanding TEXT NOT NULL CHECK (satuan_pembanding IN ('persen', 'ton', 'kilogram')),
-  selisih REAL,
+  selisih REAL, -- tidak dihapus dan tidak dipaksa sama; hanya ada pada baris berpasangan
   persen_selisih REAL,
-  kategori TEXT NOT NULL CHECK (
-    kategori IN ('Definisi berbeda', 'Metode berbeda', 'Cakupan berbeda')
+  -- kategori hanya untuk baris berpasangan (lima kategori panduan Tahap 6)
+  kategori TEXT CHECK (
+    kategori IS NULL
+    OR kategori IN (
+      'Definisi berbeda', 'Metode berbeda', 'Vintage berbeda', 'Cakupan berbeda', 'Belum terjelaskan'
+    )
   ),
   penjelasan TEXT NOT NULL,
+  status_pasangan TEXT NOT NULL CHECK (
+    status_pasangan IN ('berpasangan', 'tanpa_pembanding', 'tanpa_utama')
+  ),
+  arah_perubahan TEXT, -- var1241 vs WDI: arah perubahan antar periode berpasangan
+  dugaan TEXT, -- wajib untuk 'Belum terjelaskan'
+  bukti TEXT, -- wajib untuk 'Belum terjelaskan'
   PRIMARY KEY (pasangan, periode),
+  CHECK (nilai_utama IS NOT NULL OR nilai_pembanding IS NOT NULL),
   CHECK (
-    (nilai_pembanding IS NULL) = (selisih IS NULL)
-    AND (selisih IS NULL) = (persen_selisih IS NULL)
-  )
+    (status_pasangan = 'berpasangan') = (nilai_utama IS NOT NULL AND nilai_pembanding IS NOT NULL)
+  ),
+  CHECK (
+    (status_pasangan = 'tanpa_pembanding') = (nilai_utama IS NOT NULL AND nilai_pembanding IS NULL)
+  ),
+  CHECK ((status_pasangan = 'berpasangan') = (selisih IS NOT NULL)),
+  CHECK ((selisih IS NULL) = (persen_selisih IS NULL)),
+  CHECK ((status_pasangan = 'berpasangan') = (kategori IS NOT NULL)),
+  CHECK ((kategori IS 'Belum terjelaskan') = (dugaan IS NOT NULL AND bukti IS NOT NULL))
 ) STRICT,
 WITHOUT ROWID;
 

@@ -138,7 +138,6 @@ class TestGoldPanel(unittest.TestCase):
                         "Pencatatan 37 baris Silver tidak terpilih harus ada di log")
 
     def test_tabel_rekonsiliasi(self):
-            def test_tabel_rekonsiliasi(self):
         """Tabel rekonsiliasi: 28 baris berpasangan dengan kategori sah, periode tanpa pasangan tetap tampil."""
         rekon_file = GOLD_DIR / "rekonsiliasi.parquet"
         csv_file = ROOT / "reports" / "tabel_rekonsiliasi.csv"
