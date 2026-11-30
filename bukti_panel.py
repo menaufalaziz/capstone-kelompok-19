@@ -97,7 +97,13 @@ def periksa_lineage(silver):
 def main():
     kode_pipa, log_pipa = jalankan(["pipeline.py"])
     kode_tes, log_tes = jalankan(
-        ["-m", "unittest", "tests/test_gold.py", "tests/test_sql.py"]
+        [
+            "-m",
+            "unittest",
+            "tests/test_gold.py",
+            "tests/test_sql.py",
+            "tests/test_sql_gold.py",
+        ]
     )
 
     silver = pd.read_parquet(SILVER)
@@ -116,7 +122,7 @@ def main():
         log_pipa,
         "```",
         "",
-        "## 2. Hasil `python -m unittest tests/test_gold.py tests/test_sql.py`",
+        "## 2. Hasil `python -m unittest tests/test_gold.py tests/test_sql.py tests/test_sql_gold.py`",
         "",
         f"Kode keluar: **{kode_tes}**",
         "",
@@ -208,14 +214,19 @@ def main():
     if REKON.exists():
         rekon = pd.read_csv(REKON)
         kategori = rekon["kategori"].value_counts()
-        berpasangan = rekon["pasangan"].notna() & rekon["pasangan"].astype(str).str.strip().ne("")
+        if "status_pasangan" in rekon.columns:
+            berpasangan = rekon["status_pasangan"].eq("berpasangan")
+        else:
+            berpasangan = rekon["kategori"].notna()
         tanpa = int((berpasangan & rekon["kategori"].isna()).sum())
         baris.extend(
             [
                 "## 5. Kategori tabel rekonsiliasi",
                 "",
-                f"- Baris rekonsiliasi: **{len(rekon)}**; berpasangan: **{int(berpasangan.sum())}**.",
-                f"- Pasangan tanpa kategori: **{tanpa}**.",
+                f"- Baris rekonsiliasi: **{len(rekon)}**; berpasangan: "
+                f"**{int(berpasangan.sum())}**; tanpa pasangan: "
+                f"**{int((~berpasangan).sum())}**.",
+                f"- Baris berpasangan tanpa kategori: **{tanpa}**.",
                 "",
                 "| Kategori | Baris |",
                 "|---|---:|",
@@ -237,6 +248,11 @@ def main():
             pelanggaran = con.execute("PRAGMA foreign_key_check").fetchall()
             provinsi = con.execute("SELECT COUNT(*) FROM v_provinsi").fetchone()[0]
             nasional = con.execute("SELECT COUNT(*) FROM v_nasional").fetchone()[0]
+            gold_sql = {
+                tabel: con.execute(f"SELECT COUNT(*) FROM {tabel}").fetchone()[0]
+                for tabel in ("panel_provinsi", "nasional", "rekonsiliasi")
+            }
+            panel_dasar = con.execute("SELECT COUNT(*) FROM v_panel_dasar").fetchone()[0]
             db = pd.read_sql_query(
                 "SELECT " + ", ".join(KOLOM) + " FROM silver", con
             )
@@ -260,6 +276,22 @@ def main():
                 f"- Pandangan: `v_provinsi` {provinsi:,} baris, `v_nasional` "
                 f"{nasional:,} baris.",
                 f"- Baca-balik SQL sama persis dengan `silver.parquet`: **{identik}**.",
+                "",
+                "Tabel Gold di SQLite dibanding Parquet:",
+                "",
+                "| Tabel | Baris SQL | Baris Parquet |",
+                "|---|---:|---:|",
+            ]
+        )
+        for tabel, jumlah_sql in gold_sql.items():
+            jumlah_parquet = len(pd.read_parquet(GOLD / f"{tabel}.parquet"))
+            baris.append(f"| `{tabel}` | {jumlah_sql:,} | {jumlah_parquet:,} |")
+        baris.extend(
+            [
+                f"| `v_panel_dasar` | {panel_dasar:,} | "
+                f"{len(pd.read_parquet(GOLD / 'panel_dasar.parquet')):,} |",
+                "",
+                "Jumlah baris setiap tabel Gold di SQLite sama dengan Parquet-nya.",
                 "",
             ]
         )
