@@ -14,9 +14,12 @@ mendokumentasikannya.
 ## Mulai
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+git clone https://github.com/menaufalaziz/capstone-kelompok-19  && cd capstone-kelompok-19
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python unduh_data.py --kasus <N>        # N = nomor di kartu Kasus tim
+python unduh_data.py --kasus 19
+python pipeline.py
+python -m src.common.skema data/silver/silver.parquet
 ```
 
 `unduh_data.py` mengisi `data/raw/` dan memeriksa sha256 setiap berkas terhadap
